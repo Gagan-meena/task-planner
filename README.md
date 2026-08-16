@@ -1,21 +1,39 @@
-# 📋 TaskPlanner — Offline-First Task Planner
+# 📋 TaskPlanner — Offline-First Task & Subtask Manager
 
-A lightweight, modern, and privacy-focused Task Planner web application designed for fast task tracking with subtasks, hidden expandable notes/comments, and 100% offline `localStorage` persistence.
+A clean, responsive, and privacy-focused Task Planner web application with subtasks, date timelines, automatic failure tracking for overdue tasks, hidden comments, and 100% offline `localStorage` persistence.
 
-Easily deployable to **GitHub Pages** with zero build configuration!
+Designed to be hosted directly on **GitHub Pages** with zero setup or build steps.
 
 ---
 
 ## ✨ Features
 
-1. **💾 Local Storage Persistence**: All your tasks, subtasks, completion statuses, and comments are saved automatically to your browser's `localStorage`. No server or login needed.
-2. **➕ Quick Add (`+` Button & `N` Shortcut)**: Prominent `+` button in the header and mobile Floating Action Button (FAB), plus a quick keyboard shortcut (`N`) to add tasks on the fly.
-3. **✅ Subtasks Checklist with Progress**: Break down tasks into subtasks with checkboxes, progress bar percentage, and inline quick-add support.
-4. **💬 Hidden Comments / Notes (Revealed on Click)**: Keep your task list uncluttered. Task notes and comments remain tucked away until you click **"Notes & Comments"** on any task card.
-5. **✨ Newest First by Default**: Newly created tasks automatically appear at the top of your list. You can also sort by Oldest, Priority, Due Date, or Alphabetically.
-6. **🎯 Task Completion & Filters**: Checkboxes with smooth animations to mark tasks complete, with filter tabs (*All*, *Active*, *Completed*) and real-time search.
-7. **🌓 Dark & Light Mode**: Seamless dark and light themes with automatic system preference detection.
-8. **📦 Backup & Restore**: Export all your tasks to JSON or import them anytime.
+- **💾 Local Storage Persistence**: All tasks, subtask checklists, comments, and statuses persist automatically in your browser's `localStorage`.
+- **➕ Easy Task Creation (`+` Button & `N` Shortcut)**:
+  - Header `+ New Task` button
+  - Fixed mobile Floating Action Button (FAB `+`)
+  - Keyboard shortcut: Press <kbd>N</kbd> anywhere on the page to open the creator modal.
+- **📅 From & To Dates Timeline**:
+  - Set start (**From Date**) and deadline (**To Date**) for both main tasks and individual subtasks.
+- **❌ Automatic "Failed" Status Detection**:
+  - Tasks or subtasks that miss their deadline without being completed are automatically marked with a **`❌ Failed (Past Due)`** badge and highlighted.
+  - Dedicated **"Failed"** filter tab with live count pill.
+- **✅ Subtasks Checklist & Live Progress**:
+  - Add subtasks with optional date timelines.
+  - Checkboxes for each subtask with live visual progress bars (`X/Y (Z%)`).
+  - Quick-add subtasks directly on any card without opening modals.
+- **💬 Hidden Comments / Notes (Toggleable)**:
+  - Keep your task board neat. Notes and comments stay tucked away until you click **"Show Comments"**.
+  - Add multiple timestamped notes or comments per task.
+- **✨ Newest First by Default**:
+  - New tasks automatically appear at the top.
+  - Additional sorting options: *Oldest First*, *Due Date (To)*, *Start Date (From)*, *Priority*, *Alphabetical*.
+- **🛡️ Confirmation Dialogs**:
+  - Prevents accidental loss when clearing completed tasks or deleting items.
+- **📦 Backup & Restore (Toggle Menu)**:
+  - Export all tasks to a `.json` backup file or import existing ones anytime.
+- **🌓 Dark & Light Themes**:
+  - Seamless toggle with automatic system theme detection.
 
 ---
 
@@ -23,45 +41,45 @@ Easily deployable to **GitHub Pages** with zero build configuration!
 
 You can host this application for free on GitHub Pages in under a minute:
 
-### Step 1: Create a GitHub Repository
-1. Go to [GitHub](https://github.com) and click **New Repository**.
-2. Name it (e.g., `task-planner` or `my-task-app`).
-3. Set visibility to **Public** (or Private if you have GitHub Pro/Enterprise with Pages enabled).
+### 1. Create a Repository on GitHub
+Go to [github.com/new](https://github.com/new) and create a new repository (e.g. `task-planner`).
 
-### Step 2: Push the Files
-In your project directory, run:
+### 2. Push Your Files
+Run the following commands in your project folder:
 ```bash
 git init
 git add .
-git commit -m "Initial commit: TaskPlanner Web App"
+git commit -m "Initial commit: TaskPlanner web application"
 git branch -M main
 git remote add origin https://github.com/<YOUR_USERNAME>/<YOUR_REPOSITORY_NAME>.git
 git push -u origin main
 ```
 
-### Step 3: Enable GitHub Pages
-1. In your GitHub repository, navigate to **Settings** > **Pages** (in the left sidebar).
-2. Under **Build and deployment** -> **Source**, select **Deploy from a branch**.
-3. Under **Branch**, select `main` (or `master`) and folder `/ (root)`.
+### 3. Enable GitHub Pages
+1. Go to your GitHub repository **Settings** → **Pages** (in the sidebar).
+2. Under **Build and deployment** → **Source**, select **Deploy from a branch**.
+3. Under **Branch**, select `main` and folder `/ (root)`.
 4. Click **Save**.
-5. Wait 10–30 seconds, and your live URL will be ready at:
-   `https://<YOUR_USERNAME>.github.io/<YOUR_REPOSITORY_NAME>/`
+5. Your live app will be ready at:
+   ```
+   https://<YOUR_USERNAME>.github.io/<YOUR_REPOSITORY_NAME>/
+   ```
 
 ---
 
 ## 💻 Running Locally
 
-Simply open `index.html` in any web browser!
+Simply double-click [`index.html`](file:///home/gagan/Projects/task-planner/index.html) to open it in any browser!
 
-Or serve using Python / Node if you prefer:
+Or serve locally with Python or Node:
 ```bash
 # Using Python
 python3 -m http.server 8080
 
-# Using Node (npx)
+# Using Node
 npx -y serve .
 ```
-Then visit `http://localhost:8080` in your browser.
+Visit `http://localhost:8080`.
 
 ---
 
@@ -69,8 +87,15 @@ Then visit `http://localhost:8080` in your browser.
 
 ```text
 task-planner/
-├── index.html        # Semantic HTML5 UI structure & accessible dialogs
-├── style.css         # Modern design tokens, responsive layout & micro-animations
-├── app.js            # Offline-first state management, local storage, subtasks & comments
+├── .gitignore        # Ignored files for git (OS files, editor artifacts)
+├── index.html        # Semantic HTML5 UI, accessible modals & components
+├── style.css         # Modern design tokens, responsive layout, animations & themes
+├── app.js            # Offline-first state management, dates, subtasks & comments
 └── README.md         # Documentation & GitHub Pages deployment guide
 ```
+
+---
+
+## 📄 License
+
+MIT License — Feel free to use, modify, and deploy for personal or commercial projects.
