@@ -1,6 +1,13 @@
 /**
  * TaskPlanner — Simple, Fast, Offline-First Task Management
- * GitHub Pages Ready Application Logic
+ * Features:
+ * - LocalStorage persistence
+ * - Subtasks with From/To date timelines
+ * - Automatic "Failed" status when date has passed & task is incomplete
+ * - Toggable comments drawer (Show / Hide)
+ * - Toggable Import / Export options menu
+ * - Confirmation dialog before clearing completed tasks
+ * - Newest first sorting by default
  */
 
 (function () {
@@ -10,19 +17,26 @@
   const STORAGE_KEY = 'task_planner_v1_tasks';
   const THEME_KEY = 'task_planner_theme';
 
+  // Helper to format ISO Date YYYY-MM-DD
+  function getOffsetDateStr(offsetDays = 0) {
+    const d = new Date(Date.now() + offsetDays * 86400000);
+    return d.toISOString().split('T')[0];
+  }
+
   // Sample tasks for initial experience
   const DEFAULT_TASKS = [
     {
       id: 'sample-task-1',
       title: 'Build & Deploy Task Planner on GitHub Pages',
       priority: 'high',
-      dueDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
+      fromDate: getOffsetDateStr(0), // Today
+      toDate: getOffsetDateStr(2),   // In 2 days
       completed: false,
-      createdAt: Date.now() - 1000 * 60 * 15, // 15 mins ago
+      createdAt: Date.now() - 1000 * 60 * 15,
       subtasks: [
-        { id: 'sub-1', title: 'Create repository on GitHub', completed: true },
-        { id: 'sub-2', title: 'Push code files (index.html, style.css, app.js)', completed: false },
-        { id: 'sub-3', title: 'Enable GitHub Pages in Settings > Pages', completed: false }
+        { id: 'sub-1', title: 'Create repository on GitHub', fromDate: getOffsetDateStr(0), toDate: getOffsetDateStr(1), completed: true },
+        { id: 'sub-2', title: 'Push code files (index.html, style.css, app.js)', fromDate: getOffsetDateStr(0), toDate: getOffsetDateStr(2), completed: false },
+        { id: 'sub-3', title: 'Enable GitHub Pages in Settings > Pages', fromDate: getOffsetDateStr(1), toDate: getOffsetDateStr(2), completed: false }
       ],
       comments: [
         {
@@ -36,17 +50,18 @@
       id: 'sample-task-2',
       title: 'Review Weekly Project Goals & Milestones',
       priority: 'normal',
-      dueDate: '',
+      fromDate: getOffsetDateStr(-4),
+      toDate: getOffsetDateStr(-1), // Past due -> Shows Failed status!
       completed: false,
-      createdAt: Date.now() - 1000 * 60 * 60 * 3, // 3 hours ago
+      createdAt: Date.now() - 1000 * 60 * 60 * 3,
       subtasks: [
-        { id: 'sub-4', title: 'Check sprint progress', completed: true },
-        { id: 'sub-5', title: 'Update team backlog', completed: true }
+        { id: 'sub-4', title: 'Check sprint progress', fromDate: getOffsetDateStr(-4), toDate: getOffsetDateStr(-2), completed: true },
+        { id: 'sub-5', title: 'Update team backlog', fromDate: getOffsetDateStr(-2), toDate: getOffsetDateStr(-1), completed: false }
       ],
       comments: [
         {
           id: 'com-2',
-          text: 'Notes are collapsed by default to keep the view neat and tidy. Click the comments button anytime to view or add details.',
+          text: 'Comments are hidden by default to keep the view neat. Click "Show Comments" anytime to view or add details.',
           createdAt: Date.now() - 1000 * 60 * 60 * 2
         }
       ]
@@ -55,15 +70,18 @@
 
   // Application State
   let tasks = [];
-  let currentFilter = 'all'; // 'all' | 'active' | 'completed'
-  let currentSort = 'newest'; // 'newest' | 'oldest' | 'priority' | 'dueDate' | 'alphabetical'
+  let currentFilter = 'all'; // 'all' | 'active' | 'completed' | 'failed'
+  let currentSort = 'newest'; // 'newest' | 'oldest' | 'toDate' | 'fromDate' | 'priority' | 'alphabetical'
   let searchQuery = '';
-  let draftSubtasks = []; // Subtasks temporary array for modal
+  let draftSubtasks = [];
+  const openCommentDrawers = new Set(); // Track which comment drawers are open
 
   // DOM Elements
   const taskListEl = document.getElementById('taskList');
   const emptyStateEl = document.getElementById('emptyState');
   const emptyMessageEl = document.getElementById('emptyMessage');
+  
+  // Modal Task Elements
   const taskModalEl = document.getElementById('taskModal');
   const taskFormEl = document.getElementById('taskForm');
   const modalTitleEl = document.getElementById('modalTitle');
@@ -71,33 +89,55 @@
   const editingTaskIdEl = document.getElementById('editingTaskId');
   const taskTitleInputEl = document.getElementById('taskTitleInput');
   const taskPriorityInputEl = document.getElementById('taskPriorityInput');
-  const taskDueDateInputEl = document.getElementById('taskDueDateInput');
+  const taskFromDateInputEl = document.getElementById('taskFromDateInput');
+  const taskToDateInputEl = document.getElementById('taskToDateInput');
   const taskCommentsInputEl = document.getElementById('taskCommentsInput');
   const modalSubtasksListEl = document.getElementById('modalSubtasksList');
   const newSubtaskDraftInputEl = document.getElementById('newSubtaskDraftInput');
+  const newSubtaskFromDateInputEl = document.getElementById('newSubtaskFromDateInput');
+  const newSubtaskToDateInputEl = document.getElementById('newSubtaskToDateInput');
   const addDraftSubtaskBtnEl = document.getElementById('addDraftSubtaskBtn');
+  
+  // Button Triggers
   const openNewTaskModalBtnEl = document.getElementById('openNewTaskModalBtn');
   const emptyStateAddBtnEl = document.getElementById('emptyStateAddBtn');
   const fabBtnEl = document.getElementById('fabBtn');
   const closeModalBtnEl = document.getElementById('closeModalBtn');
   const cancelModalBtnEl = document.getElementById('cancelModalBtn');
+  
+  // Search & Filter Elements
   const searchInputEl = document.getElementById('searchInput');
   const clearSearchBtnEl = document.getElementById('clearSearchBtn');
   const filterTabsEls = document.querySelectorAll('.filter-tab');
   const sortSelectEl = document.getElementById('sortSelect');
   const themeToggleBtnEl = document.getElementById('themeToggleBtn');
-  const statsCounterEl = document.getElementById('statsCounter');
+  
+  // Stats Counters
   const statCompletedEl = document.getElementById('statCompleted');
   const statTotalEl = document.getElementById('statTotal');
   const statProgressFillEl = document.getElementById('statProgressFill');
   const countAllEl = document.getElementById('countAll');
   const countActiveEl = document.getElementById('countActive');
   const countCompletedEl = document.getElementById('countCompleted');
+  const countFailedEl = document.getElementById('countFailed');
+  
+  // Options & Dropdown
   const moreOptionsBtnEl = document.getElementById('moreOptionsBtn');
   const moreOptionsMenuEl = document.getElementById('moreOptionsMenu');
   const exportDataBtnEl = document.getElementById('exportDataBtn');
   const importFileInputEl = document.getElementById('importFileInput');
   const clearCompletedBtnEl = document.getElementById('clearCompletedBtn');
+  
+  // Confirmation Modal
+  const confirmModalEl = document.getElementById('confirmModal');
+  const confirmModalTitleEl = document.getElementById('confirmModalTitle');
+  const confirmModalMessageEl = document.getElementById('confirmModalMessage');
+  const closeConfirmModalBtnEl = document.getElementById('closeConfirmModalBtn');
+  const cancelConfirmBtnEl = document.getElementById('cancelConfirmBtn');
+  const acceptConfirmBtnEl = document.getElementById('acceptConfirmBtn');
+  let confirmCallback = null;
+
+  // Toast Container
   const toastContainerEl = document.getElementById('toastContainer');
 
   // ==========================================
@@ -130,24 +170,38 @@
     return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
 
-  function formatDueDate(dateStr) {
-    if (!dateStr) return null;
+  function formatDateHuman(dateStr) {
+    if (!dateStr) return '';
     const parts = dateStr.split('-');
     if (parts.length !== 3) return dateStr;
-    const due = new Date(parts[0], parts[1] - 1, parts[2]);
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  /**
+   * Check if a task has failed (due date passed and not completed)
+   */
+  function isTaskFailed(task) {
+    if (task.completed) return false;
+    if (!task.toDate) return false;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const [y, m, d] = task.toDate.split('-').map(Number);
+    const due = new Date(y, m - 1, d);
+    return due < today;
+  }
 
-    const isOverdue = due < today;
-    const isToday = due.getTime() === today.getTime();
-
-    let displayStr = due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    if (isToday) displayStr = 'Due Today';
-
-    return {
-      text: displayStr,
-      isOverdue: isOverdue && !isToday
-    };
+  /**
+   * Check if a subtask has failed
+   */
+  function isSubtaskFailed(subtask) {
+    if (subtask.completed) return false;
+    if (!subtask.toDate) return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const [y, m, d] = subtask.toDate.split('-').map(Number);
+    const due = new Date(y, m - 1, d);
+    return due < today;
   }
 
   function showToast(message, icon = '✓') {
@@ -162,6 +216,18 @@
       toast.style.transform = 'translateY(10px)';
       setTimeout(() => toast.remove(), 200);
     }, 2400);
+  }
+
+  function showConfirmDialog(title, message, onConfirm) {
+    confirmModalTitleEl.textContent = title;
+    confirmModalMessageEl.textContent = message;
+    confirmCallback = onConfirm;
+    confirmModalEl.showModal();
+  }
+
+  function closeConfirmDialog() {
+    confirmModalEl.close();
+    confirmCallback = null;
   }
 
   // ==========================================
@@ -213,29 +279,32 @@
   }
 
   // ==========================================
-  // Task Operations
+  // Task Operations & Filtering
   // ==========================================
   function getFilteredAndSortedTasks() {
-    // 1. Filter
     let result = tasks.filter(task => {
+      const failed = isTaskFailed(task);
+
       // Status filter
-      if (currentFilter === 'active' && task.completed) return false;
+      if (currentFilter === 'active' && (task.completed || failed)) return false;
       if (currentFilter === 'completed' && !task.completed) return false;
+      if (currentFilter === 'failed' && !failed) return false;
 
       // Search query
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
         const matchesTitle = task.title.toLowerCase().includes(q);
+        const matchesDates = (task.fromDate && task.fromDate.includes(q)) || (task.toDate && task.toDate.includes(q));
         const matchesSubtasks = task.subtasks && task.subtasks.some(st => st.title.toLowerCase().includes(q));
         const matchesComments = task.comments && task.comments.some(c => c.text.toLowerCase().includes(q));
-        if (!matchesTitle && !matchesSubtasks && !matchesComments) {
+        if (!matchesTitle && !matchesDates && !matchesSubtasks && !matchesComments) {
           return false;
         }
       }
       return true;
     });
 
-    // 2. Sort (Requirement #4: Default is Newest First!)
+    // Default Sorting: Newest First
     const priorityWeights = { high: 3, normal: 2, low: 1 };
 
     result.sort((a, b) => {
@@ -245,15 +314,20 @@
       if (currentSort === 'oldest') {
         return (a.createdAt || 0) - (b.createdAt || 0); // Oldest First
       }
+      if (currentSort === 'toDate') {
+        if (!a.toDate) return 1;
+        if (!b.toDate) return -1;
+        return a.toDate.localeCompare(b.toDate);
+      }
+      if (currentSort === 'fromDate') {
+        if (!a.fromDate) return 1;
+        if (!b.fromDate) return -1;
+        return a.fromDate.localeCompare(b.fromDate);
+      }
       if (currentSort === 'priority') {
         const pDiff = (priorityWeights[b.priority] || 2) - (priorityWeights[a.priority] || 2);
         if (pDiff !== 0) return pDiff;
         return (b.createdAt || 0) - (a.createdAt || 0);
-      }
-      if (currentSort === 'dueDate') {
-        if (!a.dueDate) return 1;
-        if (!b.dueDate) return -1;
-        return a.dueDate.localeCompare(b.dueDate);
       }
       if (currentSort === 'alphabetical') {
         return a.title.localeCompare(b.title);
@@ -270,7 +344,7 @@
       task.completed = !task.completed;
       saveTasks();
       renderTasks();
-      showToast(task.completed ? 'Task marked complete!' : 'Task active');
+      showToast(task.completed ? 'Task marked complete!' : 'Task set to active');
     }
   }
 
@@ -278,6 +352,7 @@
     const taskIndex = tasks.findIndex(t => t.id === taskId);
     if (taskIndex > -1) {
       tasks.splice(taskIndex, 1);
+      openCommentDrawers.delete(taskId);
       saveTasks();
       renderTasks();
       showToast('Task removed');
@@ -295,7 +370,7 @@
     }
   }
 
-  function addSubtask(taskId, title) {
+  function addSubtask(taskId, title, fromDate = '', toDate = '') {
     const trimmed = title.trim();
     if (!trimmed) return;
     const task = tasks.find(t => t.id === taskId);
@@ -305,6 +380,8 @@
     task.subtasks.push({
       id: generateId(),
       title: trimmed,
+      fromDate: fromDate || '',
+      toDate: toDate || '',
       completed: false
     });
 
@@ -334,6 +411,7 @@
       createdAt: Date.now()
     });
 
+    openCommentDrawers.add(taskId);
     saveTasks();
     renderTasks();
     showToast('Comment added');
@@ -353,13 +431,15 @@
   function updateStats() {
     const total = tasks.length;
     const completed = tasks.filter(t => t.completed).length;
-    const active = total - completed;
+    const failed = tasks.filter(t => isTaskFailed(t)).length;
+    const active = tasks.filter(t => !t.completed && !isTaskFailed(t)).length;
 
     statCompletedEl.textContent = completed;
     statTotalEl.textContent = total;
     countAllEl.textContent = total;
     countActiveEl.textContent = active;
     countCompletedEl.textContent = completed;
+    countFailedEl.textContent = failed;
 
     const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
     statProgressFillEl.style.width = `${percentage}%`;
@@ -375,9 +455,11 @@
       if (searchQuery) {
         emptyMessageEl.textContent = `No tasks matching "${searchQuery}".`;
       } else if (currentFilter === 'active') {
-        emptyMessageEl.textContent = 'Awesome! No active tasks pending.';
+        emptyMessageEl.textContent = 'Awesome! No pending active tasks.';
       } else if (currentFilter === 'completed') {
         emptyMessageEl.textContent = 'No tasks marked as completed yet.';
+      } else if (currentFilter === 'failed') {
+        emptyMessageEl.textContent = 'Great news! No tasks have failed or passed their deadline.';
       } else {
         emptyMessageEl.textContent = 'Your task list is empty. Click "+ New Task" to begin.';
       }
@@ -385,26 +467,26 @@
     }
 
     emptyStateEl.hidden = true;
-    
-    // Remember which comment drawers were open before re-rendering
-    const openCommentDrawers = new Set();
-    document.querySelectorAll('.comments-drawer').forEach(drawer => {
-      const taskId = drawer.getAttribute('data-task-id');
-      if (taskId && !drawer.hidden) {
-        openCommentDrawers.add(taskId);
-      }
-    });
 
     taskListEl.innerHTML = visibleTasks.map(task => {
       const subtasks = task.subtasks || [];
       const comments = task.comments || [];
       const completedSubtasksCount = subtasks.filter(s => s.completed).length;
       const subtasksPercentage = subtasks.length > 0 ? Math.round((completedSubtasksCount / subtasks.length) * 100) : 0;
-      const dueDateInfo = formatDueDate(task.dueDate);
+      
+      const failed = isTaskFailed(task);
       const isDrawerOpen = openCommentDrawers.has(task.id);
 
+      // Date Range string
+      let dateRangeBadge = '';
+      if (task.fromDate || task.toDate) {
+        const fromStr = task.fromDate ? formatDateHuman(task.fromDate) : 'Start';
+        const toStr = task.toDate ? formatDateHuman(task.toDate) : 'Open';
+        dateRangeBadge = `<span class="badge badge-date-range">🗓️ ${fromStr} → ${toStr}</span>`;
+      }
+
       return `
-        <article class="task-card ${task.completed ? 'is-completed' : ''}" data-task-id="${task.id}">
+        <article class="task-card ${task.completed ? 'is-completed' : ''} ${failed ? 'is-failed' : ''}" data-task-id="${task.id}">
           <div class="task-header">
             <!-- Main Task Checkbox -->
             <label class="checkbox-container" title="${task.completed ? 'Mark as active' : 'Mark as completed'}">
@@ -438,9 +520,10 @@
               </div>
 
               <div class="task-badges">
+                ${failed ? '<span class="badge badge-status-failed">❌ Failed (Past Due)</span>' : ''}
                 ${task.priority === 'high' ? '<span class="badge badge-priority-high">🔥 High</span>' : ''}
                 ${task.priority === 'low' ? '<span class="badge badge-priority-low">🌱 Low</span>' : ''}
-                ${dueDateInfo ? `<span class="badge badge-due-date ${dueDateInfo.isOverdue ? 'is-overdue' : ''}">📅 ${dueDateInfo.text}</span>` : ''}
+                ${dateRangeBadge}
                 <span class="badge-time" title="Created ${new Date(task.createdAt).toLocaleString()}">${formatRelativeTime(task.createdAt)}</span>
               </div>
             </div>
@@ -460,47 +543,71 @@
                   </div>
                 </div>
                 <ul class="subtask-list">
-                  ${subtasks.map(st => `
-                    <li class="subtask-item ${st.completed ? 'is-completed' : ''}">
-                      <label class="subtask-left checkbox-container">
-                        <input type="checkbox" ${st.completed ? 'checked' : ''} class="subtask-checkbox" data-task-id="${task.id}" data-subtask-id="${st.id}" />
-                        <div class="custom-checkbox">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                            <polyline points="20 6 9 17 4 12"></polyline>
-                          </svg>
+                  ${subtasks.map(st => {
+                    const stFailed = isSubtaskFailed(st);
+                    let stDateStr = '';
+                    if (st.fromDate || st.toDate) {
+                      const f = st.fromDate ? formatDateHuman(st.fromDate) : 'Start';
+                      const t = st.toDate ? formatDateHuman(st.toDate) : 'Open';
+                      stDateStr = `<span class="subtask-date-pill">${f} → ${t}</span>`;
+                    }
+
+                    return `
+                      <li class="subtask-item ${st.completed ? 'is-completed' : ''} ${stFailed ? 'is-failed' : ''}">
+                        <div class="subtask-left">
+                          <label class="checkbox-container">
+                            <input type="checkbox" ${st.completed ? 'checked' : ''} class="subtask-checkbox" data-task-id="${task.id}" data-subtask-id="${st.id}" />
+                            <div class="custom-checkbox">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="20 6 9 17 4 12"></polyline>
+                              </svg>
+                            </div>
+                          </label>
+                          <div class="subtask-info">
+                            <span class="subtask-title">${escapeHtml(st.title)}</span>
+                            ${stDateStr}
+                            ${stFailed ? '<span class="subtask-failed-badge">❌ Failed</span>' : ''}
+                          </div>
                         </div>
-                        <span class="subtask-title">${escapeHtml(st.title)}</span>
-                      </label>
-                      <button class="btn delete-subtask-btn" data-task-id="${task.id}" data-subtask-id="${st.id}" title="Remove subtask" aria-label="Remove subtask">
-                        &times;
-                      </button>
-                    </li>
-                  `).join('')}
+                        <button class="btn delete-subtask-btn" data-task-id="${task.id}" data-subtask-id="${st.id}" title="Remove subtask" aria-label="Remove subtask">
+                          &times;
+                        </button>
+                      </li>
+                    `;
+                  }).join('')}
                 </ul>
               ` : ''}
 
               <!-- Inline Quick Add Subtask -->
-              <form class="quick-add-subtask-row" data-task-id="${task.id}">
-                <input type="text" class="quick-subtask-input" placeholder="+ Add subtask..." maxlength="150" autocomplete="off" />
-                <button type="submit" class="btn btn-secondary btn-sm">Add</button>
+              <form class="quick-add-subtask-form" data-task-id="${task.id}">
+                <div class="quick-add-subtask-row">
+                  <input type="text" class="quick-subtask-input" placeholder="+ Add subtask..." maxlength="150" autocomplete="off" />
+                  <button type="submit" class="btn btn-secondary btn-sm">Add</button>
+                </div>
+                <div class="quick-add-dates-row">
+                  <span>Timeline (optional):</span>
+                  <input type="date" class="quick-date-input quick-from-date" title="Subtask Start (From)" />
+                  <span>→</span>
+                  <input type="date" class="quick-date-input quick-to-date" title="Subtask Due (To)" />
+                </div>
               </form>
             </div>
           ` : ''}
 
-          <!-- Hidden Comments / Notes (Revealed on Click) -->
+          <!-- Hidden Comments / Notes (Toggle on Click) -->
           <div class="comments-toggle-wrapper">
-            <button class="comments-toggle-btn ${isDrawerOpen ? 'is-active' : ''}" data-task-id="${task.id}">
+            <button type="button" class="comments-toggle-btn ${isDrawerOpen ? 'is-active' : ''}" data-task-id="${task.id}">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
               </svg>
-              <span>Notes & Comments</span>
+              <span>${isDrawerOpen ? 'Hide Comments' : 'Show Comments'}</span>
               <span class="comments-count-pill">${comments.length}</span>
               <svg class="comments-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
             </button>
 
-            <!-- Expandable Drawer -->
+            <!-- Expandable Drawer (Controlled by isDrawerOpen) -->
             <div class="comments-drawer" data-task-id="${task.id}" ${isDrawerOpen ? '' : 'hidden'}>
               ${comments.length > 0 ? `
                 <ul class="comment-list">
@@ -508,7 +615,7 @@
                     <li class="comment-item">
                       <div class="comment-header">
                         <span>${formatRelativeTime(c.createdAt)}</span>
-                        <button class="btn comment-delete-btn" data-task-id="${task.id}" data-comment-id="${c.id}" title="Delete comment" aria-label="Delete comment">
+                        <button type="button" class="btn comment-delete-btn" data-task-id="${task.id}" data-comment-id="${c.id}" title="Delete comment" aria-label="Delete comment">
                           &times;
                         </button>
                       </div>
@@ -545,7 +652,8 @@
       editingTaskIdEl.value = taskToEdit.id;
       taskTitleInputEl.value = taskToEdit.title || '';
       taskPriorityInputEl.value = taskToEdit.priority || 'normal';
-      taskDueDateInputEl.value = taskToEdit.dueDate || '';
+      taskFromDateInputEl.value = taskToEdit.fromDate || '';
+      taskToDateInputEl.value = taskToEdit.toDate || '';
       taskCommentsInputEl.value = '';
       draftSubtasks = (taskToEdit.subtasks || []).map(s => ({ ...s }));
     } else {
@@ -553,11 +661,15 @@
       saveBtnTextEl.textContent = 'Add Task';
       editingTaskIdEl.value = '';
       taskPriorityInputEl.value = 'normal';
-      taskDueDateInputEl.value = '';
+      taskFromDateInputEl.value = getOffsetDateStr(0);
+      taskToDateInputEl.value = getOffsetDateStr(1);
       taskCommentsInputEl.value = '';
       draftSubtasks = [];
     }
 
+    newSubtaskDraftInputEl.value = '';
+    newSubtaskFromDateInputEl.value = '';
+    newSubtaskToDateInputEl.value = '';
     renderModalSubtasks();
     taskModalEl.showModal();
     setTimeout(() => taskTitleInputEl.focus(), 50);
@@ -573,12 +685,21 @@
       return;
     }
 
-    modalSubtasksListEl.innerHTML = draftSubtasks.map((st, index) => `
-      <div class="modal-subtask-item">
-        <span>${escapeHtml(st.title)}</span>
-        <button type="button" class="btn delete-draft-subtask-btn" data-index="${index}" style="color: var(--danger); font-size: 1.1rem; padding: 0 4px;" title="Remove">&times;</button>
-      </div>
-    `).join('');
+    modalSubtasksListEl.innerHTML = draftSubtasks.map((st, index) => {
+      let datesStr = '';
+      if (st.fromDate || st.toDate) {
+        datesStr = `<span class="modal-subtask-dates">📅 ${st.fromDate || 'Start'} → ${st.toDate || 'Open'}</span>`;
+      }
+      return `
+        <div class="modal-subtask-item">
+          <div class="modal-subtask-info">
+            <span class="modal-subtask-title">${escapeHtml(st.title)}</span>
+            ${datesStr}
+          </div>
+          <button type="button" class="btn delete-draft-subtask-btn" data-index="${index}" style="color: var(--danger); font-size: 1.1rem; padding: 0 4px;" title="Remove">&times;</button>
+        </div>
+      `;
+    }).join('');
   }
 
   function handleDraftSubtaskAdd() {
@@ -587,9 +708,13 @@
       draftSubtasks.push({
         id: generateId(),
         title: title,
+        fromDate: newSubtaskFromDateInputEl.value || '',
+        toDate: newSubtaskToDateInputEl.value || '',
         completed: false
       });
       newSubtaskDraftInputEl.value = '';
+      newSubtaskFromDateInputEl.value = '';
+      newSubtaskToDateInputEl.value = '';
       renderModalSubtasks();
       newSubtaskDraftInputEl.focus();
     }
@@ -601,7 +726,8 @@
     if (!title) return;
 
     const priority = taskPriorityInputEl.value;
-    const dueDate = taskDueDateInputEl.value;
+    const fromDate = taskFromDateInputEl.value;
+    const toDate = taskToDateInputEl.value;
     const initialComment = taskCommentsInputEl.value.trim();
     const editingId = editingTaskIdEl.value;
 
@@ -611,7 +737,8 @@
       if (task) {
         task.title = title;
         task.priority = priority;
-        task.dueDate = dueDate;
+        task.fromDate = fromDate;
+        task.toDate = toDate;
         task.subtasks = draftSubtasks;
         if (initialComment) {
           if (!task.comments) task.comments = [];
@@ -620,16 +747,19 @@
             text: initialComment,
             createdAt: Date.now()
           });
+          openCommentDrawers.add(task.id);
         }
         showToast('Task updated successfully!');
       }
     } else {
-      // Requirement #4: Newly created tasks are timestamped with Date.now() and placed at top (Newest First)
+      // Requirement: Newly created tasks are timestamped and placed at top (Newest First)
+      const newTaskId = generateId();
       const newTask = {
-        id: generateId(),
+        id: newTaskId,
         title: title,
         priority: priority,
-        dueDate: dueDate,
+        fromDate: fromDate,
+        toDate: toDate,
         completed: false,
         createdAt: Date.now(),
         subtasks: draftSubtasks,
@@ -641,6 +771,10 @@
           }
         ] : []
       };
+
+      if (initialComment) {
+        openCommentDrawers.add(newTaskId);
+      }
 
       tasks.unshift(newTask);
       showToast('Task created!');
@@ -701,9 +835,30 @@
 
     // Global keyboard shortcut ('N' to open modal, 'Escape' to close)
     document.addEventListener('keydown', (e) => {
-      if (e.key.toLowerCase() === 'n' && !taskModalEl.open && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+      if (e.key.toLowerCase() === 'n' && !taskModalEl.open && !confirmModalEl.open && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
         e.preventDefault();
         openModal();
+      }
+    });
+
+    // Confirmation Modal Events
+    closeConfirmModalBtnEl.addEventListener('click', closeConfirmDialog);
+    cancelConfirmBtnEl.addEventListener('click', closeConfirmDialog);
+    acceptConfirmBtnEl.addEventListener('click', () => {
+      if (confirmCallback) {
+        confirmCallback();
+      }
+      closeConfirmDialog();
+    });
+
+    confirmModalEl.addEventListener('click', (e) => {
+      const rect = confirmModalEl.getBoundingClientRect();
+      const isInDialog = (
+        rect.top <= e.clientY && e.clientY <= rect.top + rect.height &&
+        rect.left <= e.clientX && e.clientX <= rect.left + rect.width
+      );
+      if (!isInDialog) {
+        closeConfirmDialog();
       }
     });
 
@@ -740,12 +895,16 @@
       renderTasks();
     });
 
-    // Dropdown menu (Options / Export / Import / Clear)
+    // Toggable Options & Import/Export Dropdown
     moreOptionsBtnEl.addEventListener('click', (e) => {
       e.stopPropagation();
       const isHidden = moreOptionsMenuEl.hidden;
       moreOptionsMenuEl.hidden = !isHidden;
       moreOptionsBtnEl.setAttribute('aria-expanded', String(!isHidden));
+    });
+
+    moreOptionsMenuEl.addEventListener('click', (e) => {
+      e.stopPropagation(); // prevent immediate close when clicking inside
     });
 
     document.addEventListener('click', () => {
@@ -755,6 +914,7 @@
 
     // Export Tasks as JSON
     exportDataBtnEl.addEventListener('click', () => {
+      moreOptionsMenuEl.hidden = true;
       const dataStr = JSON.stringify(tasks, null, 2);
       const blob = new Blob([dataStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -768,6 +928,7 @@
 
     // Import Tasks from JSON
     importFileInputEl.addEventListener('change', (e) => {
+      moreOptionsMenuEl.hidden = true;
       const file = e.target.files[0];
       if (!file) return;
 
@@ -788,22 +949,28 @@
         }
       };
       reader.readAsText(file);
-      e.target.value = ''; // Reset file input
+      e.target.value = '';
     });
 
-    // Clear Completed Tasks
+    // Clear Completed Tasks with Confirmation Modal
     clearCompletedBtnEl.addEventListener('click', () => {
-      const count = tasks.filter(t => t.completed).length;
-      if (count === 0) {
+      moreOptionsMenuEl.hidden = true;
+      const completedCount = tasks.filter(t => t.completed).length;
+      if (completedCount === 0) {
         showToast('No completed tasks to clear');
         return;
       }
-      if (confirm(`Are you sure you want to clear ${count} completed task(s)?`)) {
-        tasks = tasks.filter(t => !t.completed);
-        saveTasks();
-        renderTasks();
-        showToast(`Cleared ${count} completed tasks`);
-      }
+
+      showConfirmDialog(
+        'Clear Completed Tasks?',
+        `Are you sure you want to permanently remove ${completedCount} completed task(s)? This action cannot be undone.`,
+        () => {
+          tasks = tasks.filter(t => !t.completed);
+          saveTasks();
+          renderTasks();
+          showToast(`Cleared ${completedCount} completed tasks`);
+        }
+      );
     });
 
     // Dynamic Task List Event Delegation
@@ -829,9 +996,14 @@
       const deleteBtn = e.target.closest('.delete-task-btn');
       if (deleteBtn) {
         const taskId = deleteBtn.getAttribute('data-task-id');
-        if (confirm('Delete this task?')) {
-          deleteTask(taskId);
-        }
+        const task = tasks.find(t => t.id === taskId);
+        const title = task ? `"${task.title}"` : 'this task';
+        
+        showConfirmDialog(
+          'Delete Task',
+          `Are you sure you want to delete ${title}?`,
+          () => deleteTask(taskId)
+        );
         return;
       }
 
@@ -862,20 +1034,16 @@
         return;
       }
 
-      // 7. Toggle comments visibility (Notes & Comments button)
+      // 7. Toggle comments visibility (Show / Hide Comments button)
       const commentsToggleBtn = e.target.closest('.comments-toggle-btn');
       if (commentsToggleBtn) {
         const taskId = commentsToggleBtn.getAttribute('data-task-id');
-        const drawer = taskListEl.querySelector(`.comments-drawer[data-task-id="${taskId}"]`);
-        if (drawer) {
-          const isHidden = drawer.hidden;
-          drawer.hidden = !isHidden;
-          commentsToggleBtn.classList.toggle('is-active', isHidden);
-          if (isHidden) {
-            const input = drawer.querySelector('.add-comment-input');
-            if (input) setTimeout(() => input.focus(), 50);
-          }
+        if (openCommentDrawers.has(taskId)) {
+          openCommentDrawers.delete(taskId);
+        } else {
+          openCommentDrawers.add(taskId);
         }
+        renderTasks();
         return;
       }
     });
@@ -885,13 +1053,18 @@
       e.preventDefault();
 
       // Quick add subtask
-      const quickSubtaskForm = e.target.closest('.quick-add-subtask-row');
+      const quickSubtaskForm = e.target.closest('.quick-add-subtask-form');
       if (quickSubtaskForm) {
         const taskId = quickSubtaskForm.getAttribute('data-task-id');
         const input = quickSubtaskForm.querySelector('.quick-subtask-input');
-        if (input && taskId) {
-          addSubtask(taskId, input.value);
+        const fromInput = quickSubtaskForm.querySelector('.quick-from-date');
+        const toInput = quickSubtaskForm.querySelector('.quick-to-date');
+
+        if (input && taskId && input.value.trim()) {
+          addSubtask(taskId, input.value, fromInput ? fromInput.value : '', toInput ? toInput.value : '');
           input.value = '';
+          if (fromInput) fromInput.value = '';
+          if (toInput) toInput.value = '';
         }
         return;
       }
@@ -901,7 +1074,7 @@
       if (addCommentForm) {
         const taskId = addCommentForm.getAttribute('data-task-id');
         const input = addCommentForm.querySelector('.add-comment-input');
-        if (input && taskId) {
+        if (input && taskId && input.value.trim()) {
           addComment(taskId, input.value);
           input.value = '';
         }

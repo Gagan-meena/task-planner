@@ -75,7 +75,7 @@
             <circle cx="11" cy="11" r="8"/>
             <line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
-          <input type="search" id="searchInput" placeholder="Search tasks, subtasks, notes..." autocomplete="off" />
+          <input type="search" id="searchInput" placeholder="Search tasks, subtasks, dates, notes..." autocomplete="off" />
           <button id="clearSearchBtn" class="clear-search-btn" aria-label="Clear search" hidden>&times;</button>
         </div>
 
@@ -90,6 +90,9 @@
             <button class="filter-tab" data-filter="completed" role="tab" aria-selected="false">
               Completed <span class="tab-count" id="countCompleted">0</span>
             </button>
+            <button class="filter-tab filter-tab-failed" data-filter="failed" role="tab" aria-selected="false">
+              Failed <span class="tab-count count-failed" id="countFailed">0</span>
+            </button>
           </div>
 
           <div class="sort-priority-wrapper">
@@ -98,22 +101,25 @@
               <select id="sortSelect" class="sort-select">
                 <option value="newest" selected>✨ Newest First (Default)</option>
                 <option value="oldest">⏳ Oldest First</option>
+                <option value="toDate">📅 Due Date (To)</option>
+                <option value="fromDate">🚀 Start Date (From)</option>
                 <option value="priority">🔥 Highest Priority</option>
-                <option value="dueDate">📅 Due Date</option>
                 <option value="alphabetical">🔤 Title (A–Z)</option>
               </select>
             </div>
 
+            <!-- Import / Export & Actions Dropdown -->
             <div class="dropdown-container">
-              <button id="moreOptionsBtn" class="btn btn-ghost btn-sm" aria-haspopup="true" aria-expanded="false" title="Data management options">
+              <button id="moreOptionsBtn" class="btn btn-secondary btn-icon" aria-haspopup="true" aria-expanded="false" title="Data Backup & Options">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="1"/>
-                  <circle cx="12" cy="5" r="1"/>
-                  <circle cx="12" cy="19" r="1"/>
+                  <path d="M12 13V2"/>
+                  <path d="m7 7 5 5 5-5"/>
+                  <path d="M20 21H4"/>
                 </svg>
               </button>
               <div id="moreOptionsMenu" class="dropdown-menu" hidden>
-                <button class="dropdown-item" id="exportDataBtn">
+                <div class="dropdown-header">Data & Actions</div>
+                <button class="dropdown-item" id="exportDataBtn" type="button">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/>
@@ -121,7 +127,7 @@
                   </svg>
                   Export Tasks (JSON)
                 </button>
-                <label class="dropdown-item file-import-label">
+                <label class="dropdown-item file-import-label" for="importFileInput">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="17 8 12 3 7 8"/>
@@ -131,7 +137,7 @@
                   <input type="file" id="importFileInput" accept=".json" style="display: none;">
                 </label>
                 <div class="dropdown-divider"></div>
-                <button class="dropdown-item danger" id="clearCompletedBtn">
+                <button class="dropdown-item danger" id="clearCompletedBtn" type="button">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"/>
                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
@@ -200,11 +206,11 @@
           <!-- Task Title -->
           <div class="form-group">
             <label for="taskTitleInput" class="form-label required">Task Title</label>
-            <input type="text" id="taskTitleInput" class="form-input" placeholder="What needs to be done?" required autofocus maxlength="200" autocomplete="off" />
+            <input type="text" id="taskTitleInput" class="form-input" placeholder="What needs to be accomplished?" required autofocus maxlength="200" autocomplete="off" />
           </div>
 
-          <!-- Priority & Due Date -->
-          <div class="form-row">
+          <!-- Priority & Dates (From Date -> To Date) -->
+          <div class="form-row form-row-3">
             <div class="form-group">
               <label for="taskPriorityInput" class="form-label">Priority</label>
               <select id="taskPriorityInput" class="form-select">
@@ -214,8 +220,12 @@
               </select>
             </div>
             <div class="form-group">
-              <label for="taskDueDateInput" class="form-label">Due Date (Optional)</label>
-              <input type="date" id="taskDueDateInput" class="form-input" />
+              <label for="taskFromDateInput" class="form-label">From Date (Start)</label>
+              <input type="date" id="taskFromDateInput" class="form-input" />
+            </div>
+            <div class="form-group">
+              <label for="taskToDateInput" class="form-label">To Date (Due)</label>
+              <input type="date" id="taskToDateInput" class="form-input" />
             </div>
           </div>
 
@@ -223,22 +233,28 @@
           <div class="form-group">
             <div class="label-with-meta">
               <label class="form-label">Subtasks Checklist</label>
-              <span class="meta-tip">Break task into smaller steps</span>
+              <span class="meta-tip">Set subtask timeline (From & To dates)</span>
             </div>
             
             <div id="modalSubtasksList" class="modal-subtask-builder">
-              <!-- Dynamically populated subtask inputs -->
+              <!-- Dynamically populated subtask items -->
             </div>
 
-            <div class="subtask-add-row">
-              <input type="text" id="newSubtaskDraftInput" class="form-input form-input-sm" placeholder="Add a subtask (press Enter)..." maxlength="150" autocomplete="off" />
-              <button type="button" id="addDraftSubtaskBtn" class="btn btn-secondary btn-sm">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <line x1="12" y1="5" x2="12" y2="19"/>
-                  <line x1="5" y1="12" x2="19" y2="12"/>
-                </svg>
-                Add Subtask
-              </button>
+            <!-- Add Subtask Row inside modal -->
+            <div class="subtask-builder-inputs">
+              <input type="text" id="newSubtaskDraftInput" class="form-input form-input-sm" placeholder="Subtask title (press Enter to add)..." maxlength="150" autocomplete="off" />
+              <div class="subtask-builder-dates">
+                <input type="date" id="newSubtaskFromDateInput" class="form-input form-input-sm" title="Subtask start date (From)" />
+                <span class="date-sep">→</span>
+                <input type="date" id="newSubtaskToDateInput" class="form-input form-input-sm" title="Subtask due date (To)" />
+                <button type="button" id="addDraftSubtaskBtn" class="btn btn-secondary btn-sm">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <line x1="12" y1="5" x2="12" y2="19"/>
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                  Add Subtask
+                </button>
+              </div>
             </div>
           </div>
 
@@ -246,9 +262,9 @@
           <div class="form-group">
             <div class="label-with-meta">
               <label for="taskCommentsInput" class="form-label">Task Notes / Initial Comment</label>
-              <span class="meta-badge-note">Visible on click in task card</span>
+              <span class="meta-badge-note">Tucked away until clicked</span>
             </div>
-            <textarea id="taskCommentsInput" class="form-textarea" rows="3" placeholder="Add additional details, links, or comments. These remain tucked away until clicked on the task card..." maxlength="2000"></textarea>
+            <textarea id="taskCommentsInput" class="form-textarea" rows="3" placeholder="Add additional details, links, or notes. Hidden on task card until you click 'Show Comments'..." maxlength="2000"></textarea>
           </div>
         </div>
 
@@ -259,6 +275,30 @@
           </button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Confirmation Modal for Clear Completed Tasks -->
+    <dialog id="confirmModal" class="modal-dialog modal-dialog-sm">
+      <div class="modal-form">
+        <div class="modal-header">
+          <h2 class="modal-heading" id="confirmModalTitle">Confirm Action</h2>
+          <button type="button" class="btn btn-icon close-modal-btn" id="closeConfirmModalBtn" aria-label="Close dialog">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p id="confirmModalMessage" style="font-size: 0.95rem; color: var(--text-secondary); line-height: 1.5;">
+            Are you sure you want to proceed?
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="cancelConfirmBtn">Cancel</button>
+          <button type="button" class="btn btn-danger" id="acceptConfirmBtn">Confirm</button>
+        </div>
+      </div>
     </dialog>
 
     <!-- Toast Notification Container -->
